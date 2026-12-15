@@ -55,18 +55,40 @@ async function loadSender() {
   if (!online) { b.className = "badge"; b.lastElementChild.textContent = "PC sender: offline"; }
   else if (s.wa_state === "ready") { b.className = "badge ok"; b.lastElementChild.textContent = `PC sender: ready (+${s.wa_number})`; }
   else { b.className = "badge warn"; b.lastElementChild.textContent = s.wa_state === "qr" ? "PC sender: scan QR" : `PC sender: ${s.wa_state}`; }
+  state.pcUp = !!online;
+  $("goOnline").hidden = state.pcUp;
   $("qrCard").hidden = !(online && s.wa_state === "qr" && s.qr);
   if (online && s.qr) $("qrImg").src = s.qr;
   renderWelcome();
   updateSendButtons();
 }
 
+// "Start sender" opens ipoalerts-sender://start, which starts the sender on the PC where
+// sender/install-go-online.ps1 was run. Polls every 5 s for a minute so the badge flips quickly.
+$("goOnline").onclick = e => {
+  if (state.starting) { e.preventDefault(); return; }
+  state.starting = true;
+  state.startNote = "Starting the PC sender… if the browser asks, allow it to open. This only works on the PC that runs the sender.";
+  $("goOnline").textContent = "Starting…";
+  updateSendButtons();
+  let n = 0;
+  const t = setInterval(async () => {
+    await loadSender();
+    if (!state.pcUp && ++n < 12) return;
+    clearInterval(t);
+    state.starting = false;
+    $("goOnline").textContent = "Start sender";
+    state.startNote = state.pcUp ? "" : "Still offline. On the sender PC, check the minimized sender window for an error.";
+    updateSendButtons();
+  }, 5000);
+};
+
 function updateSendButtons() {
   const active = state.subs.filter(s => s.status === "active").length;
   $("sendPc").disabled = !state.senderOnline || !active || !!state.watching;
   $("sendPc").textContent = `Send to all ${active}`;
-  if (!state.senderOnline && !state.watching) $("pcNote").textContent = "PC sender is offline. Start it on your PC, or use the phone option.";
-  else if (!state.watching && $("pcNote").textContent.startsWith("PC sender is offline")) $("pcNote").textContent = "";
+  if (!state.senderOnline && !state.watching) $("pcNote").textContent = state.pcUp ? "PC sender is on, waiting for WhatsApp to connect…" : state.startNote || "PC sender is offline. Click Start sender at the top, or use the phone option.";
+  else if (!state.watching && /^(PC sender is|Starting the PC|Still offline)/.test($("pcNote").textContent)) $("pcNote").textContent = "";
 }
 
 // ---------- Fetch IPOs + build the message ----------
