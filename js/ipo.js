@@ -14,16 +14,24 @@ async function fetchOpenIPOs() {
   if (!r.ok) throw new Error(`IPO source returned ${r.status}`);
   const j = await r.json();
   const rows = (j.reportTableData || []).map(r => {
-    const gmpText = stripHtml(r["GMP"]);
     const price = parseFloat(r["Price (₹)"] || r["Price"]) || 0;
     const lot = parseInt(String(r["Lot"] || "").replace(/,/g, "")) || 0;
-    const gmp = parseFloat(gmpText) || 0;
+    // InvestorGain dropped the "GMP" column (Dec 2026). The current GMP % is now in
+    // "~gmp_percent_calc"; "~max_gmp1" is the HIGHEST GMP so far, not today's, so don't use it.
+    // The old "GMP" text ("₹24 (2.93%)") is still read first in case it comes back.
+    const gmpText = stripHtml(r["GMP"]);
+    const oldPct = parseFloat((gmpText.match(/\(([-\d.]+)%\)/) || [])[1]);
+    const pct = Number.isFinite(oldPct) ? oldPct : parseFloat(r["~gmp_percent_calc"]) || 0;
+    // When today's GMP equals the max, "~max_gmp1" gives the exact rupees; else rebuild it from the % (to ₹0.5).
+    const maxGmp = parseFloat(r["~max_gmp1"]) || 0;
+    const gmp = gmpText ? parseFloat(gmpText.replace(/^[^\d-]+/, "")) || 0
+      : price && Math.abs(maxGmp / price * 100 - pct) < 0.01 ? maxGmp
+      : Math.round(price * pct / 50) / 2;
     return {
       name: stripHtml(r["~ipo_name"]),
       category: stripHtml(r["~ipo_category1"]),
       close: r["~Srt_Close"],
-      price, lot, gmp,
-      pct: parseFloat((gmpText.match(/\(([\d.]+)%\)/) || [])[1]) || 0,
+      price, lot, gmp, pct,
       minInvest: price * lot,
       estListing: price ? Math.round(price + gmp) : null,
       sub: stripHtml(r["Sub"]).split(" ")[0] || "-",
